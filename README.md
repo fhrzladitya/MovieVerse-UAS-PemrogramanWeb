@@ -1,17 +1,65 @@
-# React + Vite
+# MovieVerse
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+MovieVerse adalah aplikasi katalog film berbasis React + Vite dengan dua sisi:
 
-Currently, two official plugins are available:
+- User: melihat beranda, katalog film, pencarian, filter genre, detail, dan trailer.
+- Admin: CRUD data film yang tersimpan di database MySQL lokal dan bisa dikelola dari phpMyAdmin.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Menjalankan Frontend
 
-## React Compiler
+```bash
+npm install
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Aplikasi akan berjalan di `http://127.0.0.1:5173`.
 
-## Expanding the ESLint configuration
+## Setup Database Lokal
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-"# MovieVerse-2" 
+1. Buka XAMPP, lalu nyalakan Apache dan MySQL.
+2. Buka phpMyAdmin di `http://localhost/phpmyadmin`.
+3. Import file `database/movieverse.sql`.
+4. Cek konfigurasi database di `api/config.php`.
+
+Default konfigurasi:
+
+```php
+$host = '127.0.0.1';
+$db = 'movieverse';
+$user = 'root';
+$pass = '';
+```
+
+## Menjalankan API PHP
+
+Jika PHP sudah ada di PATH:
+
+```bash
+php -S localhost:8000 -t api
+```
+
+Jika memakai XAMPP di Windows dan `php` belum terbaca di terminal:
+
+```bash
+C:\xampp\php\php.exe -S localhost:8000 -t api
+```
+
+Frontend otomatis membaca API dari `http://localhost:8000`. Jika API belum berjalan, aplikasi tetap memakai data film bawaan sebagai fallback.
+
+## CRUD Admin
+
+Saat membuka website, pengguna harus login terlebih dahulu.
+
+Login admin:
+
+```text
+Username: admin
+Password: 12345
+```
+
+Untuk pengguna biasa, klik `Sign Up`, isi `username` dan `password`, lalu login memakai akun tersebut.
+
+Admin bisa masuk ke menu `Admin` untuk tambah, edit, atau hapus data film. Perubahan data akan tersimpan di tabel `movies` dan bisa dicek lewat phpMyAdmin.
+
+Tabel `users` menyimpan akun admin dan akun user hasil sign up.
+"# MovieVerse-UAS-PemrogWeb" 
