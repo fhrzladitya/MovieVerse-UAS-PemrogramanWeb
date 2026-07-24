@@ -2,10 +2,21 @@
   import axios from "axios";
   import { movieData, trailers, fallbackShows } from "../data/movieData";
   import { translations } from "../locales";
+  import { movieApi, API_BASE_URL } from "../services/movieApi";
 
   const stripHtml = (value) => value?.replace(/<[^>]*>/g, "") || "-";
+  const emptyMovieForm = {
+    name: "",
+    badge: "New",
+    imageMedium: "",
+    imageOriginal: "",
+    ratingAverage: "8.0",
+    genres: "",
+    summary: "",
+    trailer: "",
+  };
 
-  function Home({ theme, language, activePage, onNavigate }) {
+  function Home({ theme, language, activePage, currentUser, onNavigate }) {
     const isDark = theme === "dark";
     const text = translations[language];
     const getGenreLabel = (genre) => text.genres[genre] || genre;
@@ -14,14 +25,18 @@
     const [apiLoading, setApiLoading] = useState(false);
     const [apiError, setApiError] = useState(false);
     const [apiFetched, setApiFetched] = useState(false);
+    const [movies, setMovies] = useState(movieData);
+    const [databaseStatus, setDatabaseStatus] = useState("fallback");
+    const [adminForm, setAdminForm] = useState(emptyMovieForm);
+    const [editingMovieId, setEditingMovieId] = useState(null);
+    const [adminMessage, setAdminMessage] = useState("");
+    const [adminBusy, setAdminBusy] = useState(false);
     const [search, setSearch] = useState("");
     const [activeGenre, setActiveGenre] = useState("All");
     const [onlyHighRated, setOnlyHighRated] = useState(false);
     const [selectedMovie, setSelectedMovie] = useState(null);
-    const [searchOpen, setSearchOpen] = useState(false);
     const [searchClose, setClosingSearch] = useState(false);
     const [showSearchModal, setShowSearchModal] = useState(false);
-    const [searchCommitted, setSearchCommitted] = useState(false);
     const [lastSearch, setLastSearch] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
     const [recentSearches, setRecentSearches] = useState(() => {
@@ -58,6 +73,40 @@
         document.body.style.overflow = "unset";
       };
     }, [showSearchModal]);
+
+    const loadMovies = async () => {
+      try {
+        const databaseMovies = await movieApi.getMovies();
+        setMovies(databaseMovies.length ? databaseMovies : movieData);
+        setDatabaseStatus("connected");
+      } catch {
+        setMovies(movieData);
+        setDatabaseStatus("fallback");
+      }
+    };
+
+    useEffect(() => {
+      let isMounted = true;
+
+      const fetchMovies = async () => {
+        try {
+          const databaseMovies = await movieApi.getMovies();
+          if (!isMounted) return;
+          setMovies(databaseMovies.length ? databaseMovies : movieData);
+          setDatabaseStatus("connected");
+        } catch {
+          if (!isMounted) return;
+          setMovies(movieData);
+          setDatabaseStatus("fallback");
+        }
+      };
+
+      fetchMovies();
+
+      return () => {
+        isMounted = false;
+      };
+    }, []);
 
     useEffect(() => {
       if (activePage !== "api" || apiFetched) return;
@@ -105,10 +154,6 @@
       localStorage.setItem("recent-searches", JSON.stringify(recentSearches));
     }, [recentSearches]);
 
-    useEffect(() => {
-      setCurrentPage(1);
-    }, [lastSearch, activeGenre, onlyHighRated]);
-
     const handleSearchChange = (value) => {
       setSearch(value);
     };
@@ -118,7 +163,7 @@
       if (!cleaned) return;
 
       setLastSearch(cleaned);
-      setSearchCommitted(true);
+      setCurrentPage(1);
       setSearch(cleaned);
 
       setRecentSearches((prev) => {
@@ -128,12 +173,6 @@
         ];
         return updated.slice(0, 5);
       });
-    };
-
-    const exitSearchMode = () => {
-      setShowSearchModal(false);
-      setSearchCommitted(false);
-      setSearch("");
     };
 
     const handleNavigate = (page) => {
@@ -159,6 +198,82 @@
       }, 50);
     };
 
+    const handleAdminInput = (field, value) => {
+      setAdminForm((current) => ({ ...current, [field]: value }));
+    };
+
+    const resetAdminForm = () => {
+      setAdminForm(emptyMovieForm);
+      setEditingMovieId(null);
+    };
+
+    const handleEditMovie = (movie) => {
+      setEditingMovieId(movie.id);
+      setAdminForm({
+        name: movie.name,
+        badge: movie.badge,
+        imageMedium: movie.image.medium,
+        imageOriginal: movie.image.original,
+        ratingAverage: String(movie.rating.average),
+        genres: movie.genres.join(", "),
+        summary: movie.summary || text.summaries[movie.name] || "",
+        trailer: movie.trailer || trailers[movie.name] || "",
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    const handleSubmitMovie = async (event) => {
+      event.preventDefault();
+      setAdminBusy(true);
+      setAdminMessage("");
+
+      try {
+        if (editingMovieId) {
+          await movieApi.updateMovie(editingMovieId, adminForm);
+          setAdminMessage("Film berhasil diperbarui di database.");
+        } else {
+          await movieApi.createMovie({
+            ...adminForm,
+            createdByUserId: currentUser.id,
+          });
+          setAdminMessage("Film berhasil ditambahkan ke database.");
+        }
+
+        await loadMovies();
+        resetAdminForm();
+        setDatabaseStatus("connected");
+      } catch (error) {
+        setAdminMessage(
+          error.response?.data?.message ||
+            "Gagal menyimpan. Pastikan PHP server dan MySQL sudah berjalan.",
+        );
+      } finally {
+        setAdminBusy(false);
+      }
+    };
+
+    const handleDeleteMovie = async (movieId) => {
+      const confirmed = window.confirm("Hapus film ini dari database?");
+      if (!confirmed) return;
+
+      setAdminBusy(true);
+      setAdminMessage("");
+
+      try {
+        await movieApi.deleteMovie(movieId);
+        await loadMovies();
+        if (editingMovieId === movieId) resetAdminForm();
+        setAdminMessage("Film berhasil dihapus dari database.");
+      } catch (error) {
+        setAdminMessage(
+          error.response?.data?.message ||
+            "Gagal menghapus. Data fallback bawaan tidak bisa dihapus dari database.",
+        );
+      } finally {
+        setAdminBusy(false);
+      }
+    };
+
     useEffect(() => {
       const handleScroll = () => {
         setScrollY(window.scrollY);
@@ -168,38 +283,38 @@
     }, []);
 
     const genres = useMemo(
-      () => ["All", ...new Set(movieData.flatMap((movie) => movie.genres))],
-      [],
+      () => ["All", ...new Set(movies.flatMap((movie) => movie.genres))],
+      [movies],
     );
 
-    const featuredMovie = movieData[0];
+    const featuredMovie = movies[0] || movieData[0];
 
     const topRatedMovies = useMemo(
       () =>
-        [...movieData]
+        [...movies]
           .sort((first, second) => second.rating.average - first.rating.average)
           .slice(0, 10),
-      [],
+      [movies],
     );
 
     const blockbusterMovies = useMemo(
       () =>
-        [...movieData]
+        [...movies]
           .filter((movie) =>
             ["Blockbuster", "Action Hit", "Epic", "Fan Favorite"].includes(
               movie.badge,
             ),
           )
           .slice(0, 10),
-      [],
+      [movies],
     );
 
     const newArrivals = useMemo(
       () =>
-        [...movieData]
+        [...movies]
           .filter((movie) => ["New", "Trending"].includes(movie.badge))
           .slice(0, 10),
-      [],
+      [movies],
     );
 
     const homeCategories = [
@@ -221,7 +336,7 @@
       }, 200);
     };
 
-    const filteredMovies = movieData.filter((movie) => {
+    const filteredMovies = movies.filter((movie) => {
       const matchesSearch = movie.name
         .toLowerCase()
         .includes(lastSearch.toLowerCase());
@@ -239,7 +354,7 @@
       currentPage * ITEMS_PER_PAGE,
     );
 
-    const searchResults = movieData.filter((movie) =>
+    const searchResults = movies.filter((movie) =>
       movie.name.toLowerCase().includes(search.toLowerCase()),
     );
 
@@ -591,7 +706,7 @@
                   <button
                     type="button"
                     onClick={() => {
-                      setShowSearchModal(true);
+                        setShowSearchModal(true);
                     }}
                     className={`w-full rounded-2xl border p-4 text-left transition ${
                       isDark
@@ -608,7 +723,7 @@
                       onClick={() => {
                         setSearch("");
                         setLastSearch("");
-                        setSearchCommitted(false);
+                        setCurrentPage(1);
                       }}
                       className={`absolute right-4 top-1/2 -translate-y-1/2 text-lg font-bold transition ${
                         isDark
@@ -642,7 +757,10 @@
                           name="genre"
                           value={genre}
                           checked={activeGenre === genre}
-                          onChange={() => setActiveGenre(genre)}
+                          onChange={() => {
+                            setActiveGenre(genre);
+                            setCurrentPage(1);
+                          }}
                           className="sr-only"
                         />
                         {genre === "All" ? text.genreAll : getGenreLabel(genre)}
@@ -650,6 +768,27 @@
                     ))}
                   </div>
                 </fieldset>
+
+                <label
+                  className={`mt-5 flex w-fit cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-bold transition ${
+                    onlyHighRated
+                      ? "border-yellow-400 bg-yellow-400 text-black"
+                      : isDark
+                        ? "border-white/10 bg-white/10 text-gray-300 hover:bg-white/15"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={onlyHighRated}
+                    onChange={(event) => {
+                      setOnlyHighRated(event.target.checked);
+                      setCurrentPage(1);
+                    }}
+                    className="h-4 w-4 accent-red-500"
+                  />
+                  {text.highRated}
+                </label>
               </form>
 
               {paginatedMovies.length === 0 ? (
@@ -843,6 +982,26 @@
                 </>
               )}
             </section>
+          )}
+
+          {activePage === "admin" && currentUser?.role === "admin" && (
+            <AdminPanel
+              adminBusy={adminBusy}
+              adminForm={adminForm}
+              adminMessage={adminMessage}
+              cardClass={cardClass}
+              databaseStatus={databaseStatus}
+              editingMovieId={editingMovieId}
+              isDark={isDark}
+              movies={movies}
+              mutedText={mutedText}
+              subtleText={subtleText}
+              onCancelEdit={resetAdminForm}
+              onDeleteMovie={handleDeleteMovie}
+              onEditMovie={handleEditMovie}
+              onInput={handleAdminInput}
+              onSubmit={handleSubmitMovie}
+            />
           )}
 
           <footer
@@ -1046,6 +1205,289 @@
     );
   }
 
+  function AdminPanel({
+    adminBusy,
+    adminForm,
+    adminMessage,
+    cardClass,
+    databaseStatus,
+    editingMovieId,
+    isDark,
+    movies,
+    mutedText,
+    subtleText,
+    onCancelEdit,
+    onDeleteMovie,
+    onEditMovie,
+    onInput,
+    onSubmit,
+  }) {
+    const inputClass = `rounded-2xl border px-4 py-3 outline-none transition focus:ring-2 focus:ring-red-500 ${
+      isDark
+        ? "border-white/10 bg-black/25 text-white placeholder:text-gray-500"
+        : "border-slate-200 bg-white text-slate-950 placeholder:text-slate-400"
+    }`;
+
+    return (
+      <section className="mx-auto max-w-7xl px-5 pb-14 pt-28">
+        <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p
+              className={`mb-2 text-sm font-bold uppercase tracking-[0.25em] ${
+                isDark ? "text-red-300" : "text-red-500"
+              }`}
+            >
+              Dashboard Admin
+            </p>
+            <h1 className="text-4xl font-extrabold md:text-6xl">
+              Kelola Data Film
+            </h1>
+          </div>
+
+          <div
+            className={`rounded-2xl border px-5 py-4 text-sm font-bold ${
+              databaseStatus === "connected"
+                ? "border-green-400/30 bg-green-400/10 text-green-400"
+                : "border-yellow-400/30 bg-yellow-400/10 text-yellow-500"
+            }`}
+          >
+            {databaseStatus === "connected"
+              ? "Database MySQL terhubung"
+              : `Fallback aktif: nyalakan API di ${API_BASE_URL}`}
+          </div>
+        </div>
+
+        <form
+          onSubmit={onSubmit}
+          className={`mb-10 rounded-3xl border p-5 shadow-2xl backdrop-blur-xl md:p-7 ${cardClass}`}
+        >
+          <div className="mb-5 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h2 className="text-2xl font-extrabold">
+                {editingMovieId ? "Edit Film" : "Tambah Film"}
+              </h2>
+              <p className={`mt-1 text-sm ${subtleText}`}>
+                Isi data film, poster, rating, genre, ringkasan, dan trailer.
+              </p>
+            </div>
+
+            {editingMovieId && (
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+                  isDark
+                    ? "bg-white/10 text-white hover:bg-white/20"
+                    : "bg-slate-200 text-slate-800 hover:bg-slate-300"
+                }`}
+              >
+                Batal Edit
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm font-bold">
+              Judul Film
+              <input
+                value={adminForm.name}
+                onChange={(event) => onInput("name", event.target.value)}
+                className={inputClass}
+                placeholder="Contoh: Interstellar"
+                required
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold">
+              Badge
+              <select
+                value={adminForm.badge}
+                onChange={(event) => onInput("badge", event.target.value)}
+                className={inputClass}
+              >
+                {[
+                  "Trending",
+                  "Top Rated",
+                  "Mind Bender",
+                  "Critic Pick",
+                  "New",
+                  "Blockbuster",
+                  "Fan Favorite",
+                  "Epic",
+                  "Action Hit",
+                  "Comedy",
+                ].map((badge) => (
+                  <option key={badge} value={badge}>
+                    {badge}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold">
+              URL Poster
+              <input
+                value={adminForm.imageMedium}
+                onChange={(event) => onInput("imageMedium", event.target.value)}
+                className={inputClass}
+                placeholder="https://..."
+                required
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold">
+              URL Gambar Detail
+              <input
+                value={adminForm.imageOriginal}
+                onChange={(event) => onInput("imageOriginal", event.target.value)}
+                className={inputClass}
+                placeholder="https://..."
+                required
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold">
+              Rating
+              <input
+                type="number"
+                min="0"
+                max="10"
+                step="0.1"
+                value={adminForm.ratingAverage}
+                onChange={(event) => onInput("ratingAverage", event.target.value)}
+                className={inputClass}
+                required
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold">
+              Genre
+              <input
+                value={adminForm.genres}
+                onChange={(event) => onInput("genres", event.target.value)}
+                className={inputClass}
+                placeholder="Action, Adventure"
+                required
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold md:col-span-2">
+              URL Trailer Embed
+              <input
+                value={adminForm.trailer}
+                onChange={(event) => onInput("trailer", event.target.value)}
+                className={inputClass}
+                placeholder="https://www.youtube.com/embed/..."
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm font-bold md:col-span-2">
+              Ringkasan
+              <textarea
+                value={adminForm.summary}
+                onChange={(event) => onInput("summary", event.target.value)}
+                className={`${inputClass} min-h-28 resize-y`}
+                placeholder="Ringkasan singkat film"
+              />
+            </label>
+          </div>
+
+          <div className="mt-6 flex flex-col gap-3 md:flex-row md:items-center">
+            <button
+              type="submit"
+              disabled={adminBusy}
+              className="rounded-2xl bg-gradient-to-r from-red-500 via-orange-500 to-yellow-500 px-6 py-3 font-extrabold text-white shadow-xl transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {adminBusy
+                ? "Menyimpan..."
+                : editingMovieId
+                  ? "Update Film"
+                  : "Tambah Film"}
+            </button>
+
+            {adminMessage && (
+              <p className={`text-sm font-semibold ${mutedText}`}>
+                {adminMessage}
+              </p>
+            )}
+          </div>
+        </form>
+
+        <div className={`rounded-3xl border p-5 shadow-2xl ${cardClass}`}>
+          <div className="mb-5 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h2 className="text-2xl font-extrabold">Data Film</h2>
+              <p className={`mt-1 text-sm ${subtleText}`}>
+                {movies.length} film tersedia untuk sisi user.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] border-separate border-spacing-y-3 text-left text-sm">
+              <thead className={subtleText}>
+                <tr>
+                  <th className="px-3 py-2">Film</th>
+                  <th className="px-3 py-2">Genre</th>
+                  <th className="px-3 py-2">Rating</th>
+                  <th className="px-3 py-2">Badge</th>
+                  <th className="px-3 py-2 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movies.map((movie) => (
+                  <tr
+                    key={movie.id}
+                    className={isDark ? "bg-white/5" : "bg-white"}
+                  >
+                    <td className="rounded-l-2xl px-3 py-3">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={movie.image.medium}
+                          alt={movie.name}
+                          className="h-16 w-12 rounded-lg object-cover"
+                        />
+                        <div>
+                          <p className="font-extrabold">{movie.name}</p>
+                          <p className={`line-clamp-1 max-w-xs ${subtleText}`}>
+                            {movie.summary || "Belum ada ringkasan."}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">{movie.genres.join(", ")}</td>
+                    <td className="px-3 py-3 font-bold">
+                      {movie.rating.average}
+                    </td>
+                    <td className="px-3 py-3">{movie.badge}</td>
+                    <td className="rounded-r-2xl px-3 py-3">
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onEditMovie(movie)}
+                          className="rounded-xl bg-yellow-400 px-4 py-2 font-bold text-black transition hover:scale-105"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMovie(movie.id)}
+                          className="rounded-xl bg-red-500 px-4 py-2 font-bold text-white transition hover:scale-105"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   function MovieCard({
     movie,
     text,
@@ -1073,7 +1515,7 @@
 
           <div className="absolute left-4 right-4 top-4 flex items-start justify-between gap-2">
             <div className="max-w-[58%] truncate rounded-full bg-red-500 px-3 py-2 text-[11px] font-extrabold uppercase tracking-wide text-white shadow-lg">
-              {text.badges[movie.badge]}
+              {text.badges[movie.badge] || movie.badge}
             </div>
 
             <div className="shrink-0 rounded-full bg-black/75 px-3 py-2 text-xs font-bold text-white shadow-lg backdrop-blur-lg">
@@ -1101,7 +1543,7 @@
           <p
             className={`mb-6 line-clamp-3 text-sm leading-relaxed ${isDark ? "text-gray-300" : "text-slate-600"}`}
           >
-            {text.summaries[movie.name]}
+            {movie.summary || text.summaries[movie.name] || "Belum ada ringkasan."}
           </p>
 
           <button
@@ -1246,7 +1688,7 @@
                 isDark ? "text-gray-300" : "text-slate-600"
               }`}
             >
-              {text.summaries[movie.name]}
+              {movie.summary || text.summaries[movie.name] || "Belum ada ringkasan."}
             </p>
 
             <h3
@@ -1259,7 +1701,7 @@
             <div className="overflow-hidden rounded-2xl border border-white/10 shadow-2xl">
               <iframe
                 className="h-[250px] w-full sm:h-[350px] md:h-[500px]"
-                src={trailers[movie.name]}
+                src={movie.trailer || trailers[movie.name] || ""}
                 title={`${movie.name} Trailer`}
                 allowFullScreen
               ></iframe>

@@ -4,6 +4,7 @@ export const id = {
       home: "Beranda",
       movies: "Film",
       api: "Data API",
+      admin: "Admin",
     },
     languageButton: "EN",
   },

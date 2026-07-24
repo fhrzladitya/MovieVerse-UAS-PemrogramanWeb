@@ -8,7 +8,6 @@ body {
   overflow-x: hidden;
 }
 
-/* HIDE SCROLLBAR */
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
@@ -18,7 +17,6 @@ body {
   scrollbar-width: none;
 }
 
-/* ANIMATION */
 @keyframes fadeIn {
   from {
     opacity: 0;

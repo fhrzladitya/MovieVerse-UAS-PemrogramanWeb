@@ -5,12 +5,17 @@ function Navbar({
   theme,
   language,
   activePage,
+  currentUser,
   onNavigate,
+  onLogout,
   onToggleTheme,
   onToggleLanguage,
 }) {
   const text = translations[language].nav;
   const isDark = theme === "dark";
+  const visiblePages = Object.entries(text.pages).filter(
+    ([page]) => currentUser?.role === "admin" || page !== "admin",
+  );
 
   const [showNavbar, setShowNavbar] = useState(true);
   const [lastScrollY, setLastScrollY] = useState(0);
@@ -59,6 +64,16 @@ function Navbar({
     }
   `;
 
+  const controlClass = `
+    flex h-10 min-w-10 items-center justify-center rounded-full border px-3
+    text-xs font-bold transition-all duration-300 md:h-11 md:min-w-11 md:text-sm
+    ${
+      isDark
+        ? "border-white/15 bg-white/10 hover:bg-white/20"
+        : "border-slate-200 bg-white/80 hover:bg-white"
+    }
+  `;
+
   return (
     <header
       className={`
@@ -66,11 +81,7 @@ function Navbar({
         border-b
         backdrop-blur-xl
         transition-all duration-500
-        ${
-          showNavbar
-            ? "translate-y-0 opacity-100"
-            : "-translate-y-full opacity-0"
-        }
+        ${showNavbar ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"}
         ${
           isDark
             ? "border-white/10 bg-black/40 text-white"
@@ -83,26 +94,14 @@ function Navbar({
           <button
             type="button"
             onClick={() => onNavigate("home")}
-            className="
-              self-start
-              bg-gradient-to-r
-              from-red-500
-              via-orange-400
-              to-yellow-300
-              bg-clip-text
-              text-[2rem]
-              font-extrabold
-              leading-none
-              tracking-wide
-              text-transparent
-            "
+            className="self-start bg-gradient-to-r from-red-500 via-orange-400 to-yellow-300 bg-clip-text text-[2rem] font-extrabold leading-none tracking-wide text-transparent"
           >
             MovieVerse
           </button>
 
-          <div className="flex items-center justify-between gap-3">
-            <nav className="flex items-center gap-2">
-              {Object.entries(text.pages).map(([page, label]) => (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <nav className="flex flex-wrap items-center gap-2">
+              {visiblePages.map(([page, label]) => (
                 <button
                   key={page}
                   type="button"
@@ -118,17 +117,7 @@ function Navbar({
               <button
                 type="button"
                 onClick={onToggleLanguage}
-                className={`
-                  flex h-9 w-9 items-center justify-center
-                  rounded-full border
-                  text-xs font-bold
-                  transition-all duration-300
-                  ${
-                    isDark
-                      ? "border-white/15 bg-white/10 hover:bg-white/20"
-                      : "border-slate-200 bg-white/80 hover:bg-white"
-                  }
-                `}
+                className={controlClass}
               >
                 {text.languageButton}
               </button>
@@ -136,19 +125,17 @@ function Navbar({
               <button
                 type="button"
                 onClick={onToggleTheme}
-                className={`
-                  flex h-9 w-9 items-center justify-center
-                  rounded-full border
-                  text-sm
-                  transition-all duration-300
-                  ${
-                    isDark
-                      ? "border-white/15 bg-white/10 hover:bg-white/20"
-                      : "border-slate-200 bg-white/80 hover:bg-white"
-                  }
-                `}
+                className={controlClass}
               >
-                {theme === "dark" ? "☀️" : "🌙"}
+                {theme === "dark" ? "Light" : "Dark"}
+              </button>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="rounded-full bg-red-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-600"
+              >
+                Logout
               </button>
             </div>
           </div>
@@ -158,24 +145,14 @@ function Navbar({
           <button
             type="button"
             onClick={() => onNavigate("home")}
-            className="
-              bg-gradient-to-r
-              from-red-500
-              via-orange-400
-              to-yellow-300
-              bg-clip-text
-              text-3xl
-              font-extrabold
-              tracking-wide
-              text-transparent
-            "
+            className="bg-gradient-to-r from-red-500 via-orange-400 to-yellow-300 bg-clip-text text-3xl font-extrabold tracking-wide text-transparent"
           >
             MovieVerse
           </button>
 
           <div className="flex items-center gap-3">
             <nav className="flex items-center gap-2 text-sm font-semibold">
-              {Object.entries(text.pages).map(([page, label]) => (
+              {visiblePages.map(([page, label]) => (
                 <button
                   key={page}
                   type="button"
@@ -190,17 +167,7 @@ function Navbar({
             <button
               type="button"
               onClick={onToggleLanguage}
-              className={`
-                flex h-11 w-11 items-center justify-center
-                rounded-full border
-                text-sm font-bold
-                transition-all duration-300
-                ${
-                  isDark
-                    ? "border-white/15 bg-white/10 hover:bg-white/20"
-                    : "border-slate-200 bg-white/80 hover:bg-white"
-                }
-              `}
+              className={controlClass}
             >
               {text.languageButton}
             </button>
@@ -208,19 +175,27 @@ function Navbar({
             <button
               type="button"
               onClick={onToggleTheme}
-              className={`
-                flex h-11 w-11 items-center justify-center
-                rounded-full border
-                text-sm
-                transition-all duration-300
-                ${
-                  isDark
-                    ? "border-white/15 bg-white/10 hover:bg-white/20"
-                    : "border-slate-200 bg-white/80 hover:bg-white"
-                }
-              `}
+              className={controlClass}
             >
-              {theme === "dark" ? "☀️" : "🌙"}
+              {theme === "dark" ? "Light" : "Dark"}
+            </button>
+
+            <div
+              className={`hidden rounded-full border px-4 py-2 text-sm font-bold lg:block ${
+                isDark
+                  ? "border-white/15 bg-white/10 text-gray-200"
+                  : "border-slate-200 bg-white/80 text-slate-700"
+              }`}
+            >
+              {currentUser?.username} / {currentUser?.role}
+            </div>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="rounded-full bg-red-500 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-600"
+            >
+              Logout
             </button>
           </div>
         </div>
